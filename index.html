@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>لعبة البطاقات المتشابهة</title>
+<style>
+  :root{--bg:#10243e;--panel:#fff;--ink:#172033;--muted:#667085;--main:#e8590c;--p1:#1971c2;--p2:#9c36b5;--ok:#2b8a3e}
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  body{font-family:system-ui,"Segoe UI",Tahoma,sans-serif;background:var(--bg);color:var(--ink);min-height:100vh;min-height:100dvh;
+       display:flex;flex-direction:column;align-items:center;padding:12px}
+  h1{color:#fff;font-size:clamp(1.2rem,5vw,1.8rem);margin:4px 0 12px;text-align:center}
+  .hidden{display:none!important}
+  .panel{background:var(--panel);border-radius:16px;padding:18px;width:100%;max-width:420px;display:flex;flex-direction:column;gap:12px}
+  label{font-weight:600;display:flex;flex-direction:column;gap:6px}
+  label.check{flex-direction:row;align-items:center;gap:10px;font-weight:500}
+  input[type=checkbox]{width:22px;height:22px;flex:none;accent-color:var(--main)}
+  input[type=text],select{font:inherit;font-size:16px;padding:11px;border:2px solid #d0d5dd;border-radius:10px;width:100%;background:#fff;color:var(--ink)}
+  button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:12px 16px;cursor:pointer;background:var(--main);color:#fff}
+  button.alt{background:#e4e7ec;color:var(--ink)}
+  button:disabled{opacity:.5;cursor:default}
+  .row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+  .msg{color:#c92a2a;text-align:center;min-height:1.2em;font-size:.95rem}
+  .note{color:var(--muted);text-align:center;font-size:.92rem}
+  #code{font-size:2.4rem;font-weight:800;letter-spacing:8px;text-align:center;direction:ltr}
+  .player{display:flex;justify-content:space-between;padding:10px 12px;border-radius:10px;background:#f2f4f7}
+
+  #game{width:100%;max-width:900px;display:flex;flex-direction:column;align-items:center;gap:10px}
+  #scores{display:flex;gap:8px;width:100%;max-width:520px}
+  .score{flex:1;min-width:0;background:#fff;border-radius:12px;padding:8px;text-align:center;border:4px solid transparent}
+  .score b{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .score small{color:var(--muted)}
+  .score.turn.s0{border-color:var(--p1)}.score.turn.s1{border-color:var(--p2)}
+  #status{color:#fff;font-weight:700;text-align:center;min-height:1.4em}
+  #board{display:grid;gap:8px;justify-content:center;direction:ltr}
+  .card{perspective:600px;background:none;padding:0;border-radius:10px}
+  .inner{position:relative;width:100%;height:100%;transition:transform .35s;transform-style:preserve-3d;display:block}
+  .face{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;border-radius:10px;
+        backface-visibility:hidden;-webkit-backface-visibility:hidden;font-weight:800}
+  .back{background:linear-gradient(135deg,#ff922b,#e8590c);color:#fff;border:3px solid #ffd8a8}
+  .front{background:#fff;color:var(--ink);transform:rotateY(180deg);border:3px solid #ced4da}
+  .card.up .inner,.card.done .inner{transform:rotateY(180deg)}
+  .card.done .front{background:#d3f9d8;border-color:var(--ok)}
+  .card.done.by0 .front{background:#d0ebff;border-color:var(--p1)}
+  .card.done.by1 .front{background:#f3d9fa;border-color:var(--p2)}
+  #gameButtons{display:flex;gap:8px}
+
+  #over{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:16px;z-index:5}
+  #over .panel{text-align:center;max-height:100%;overflow:auto}
+  #winner{font-size:1.5rem}
+  @media (prefers-reduced-motion:reduce){.inner{transition:none}}
+</style>
+</head>
+<body>
+
+<h1>🃏 لعبة البطاقات المتشابهة</h1>
+
+<!-- الشاشة الرئيسية -->
+<section id="home" class="panel">
+  <label>اسمك
+    <input type="text" id="name" maxlength="15" placeholder="اكتب اسمك هنا">
+  </label>
+  <button id="soloBtn">👤 لعب فردي</button>
+  <button id="hostBtn">👥 إنشاء غرفة لشخصين</button>
+  <div class="row">
+    <input type="text" id="joinCode" inputmode="numeric" maxlength="5" placeholder="رمز الغرفة">
+    <button id="joinBtn" class="alt">انضمام</button>
+  </div>
+  <div class="msg" id="homeMsg"></div>
+</section>
+
+<!-- غرفة الانتظار والإعدادات -->
+<section id="lobby" class="panel hidden">
+  <div id="invite">
+    <div class="note">رمز الغرفة</div>
+    <div id="code"></div>
+    <div class="row"><button id="copyBtn" class="alt">🔗 نسخ رابط الدعوة</button></div>
+  </div>
+  <div id="players"></div>
+  <div id="options">
+    <label>عدد البطاقات
+      <select id="pairs">
+        <option value="6">12 بطاقة (سهل)</option>
+        <option value="8" selected>16 بطاقة</option>
+        <option value="10">20 بطاقة</option>
+        <option value="15">30 بطاقة</option>
+        <option value="18">36 بطاقة (صعب)</option>
+      </select>
+    </label>
+    <br>
+    <label class="check"><input type="checkbox" id="reveal"> كشف جميع البطاقات في أول اللعبة</label>
+    <br>
+    <label>مدة الكشف
+      <select id="secs">
+        <option value="3">3 ثوان</option>
+        <option value="5" selected>5 ثوان</option>
+        <option value="10">10 ثوان</option>
+      </select>
+    </label>
+    <br>
+    <label class="check" id="extraRow"><input type="checkbox" id="extra"> من يجد زوجاً متشابهاً يلعب مرة أخرى</label>
+  </div>
+  <button id="startBtn">▶ ابدأ</button>
+  <div class="note" id="lobbyNote"></div>
+  <button id="leaveBtn" class="alt">خروج</button>
+</section>
+
+<!-- اللعبة -->
+<main id="game" class="hidden">
+  <div id="scores"></div>
+  <div id="status" aria-live="polite"></div>
+  <div id="board"></div>
+  <div id="gameButtons">
+    <button id="restartBtn" class="alt">↻ إعادة</button>
+    <button id="quitBtn" class="alt">خروج</button>
+  </div>
+</main>
+
+<!-- النتيجة -->
+<div id="over" class="hidden">
+  <div class="panel">
+    <div id="winner"></div>
+    <div id="details"></div>
+    <button id="againBtn">العب مرة أخرى</button>
+    <button id="menuBtn" class="alt">الإعدادات</button>
+    <button id="exitBtn" class="alt">خروج</button>
+  </div>
+</div>
+
+<!-- مكتبة الاتصال المباشر بين الأجهزة -->
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const PREFIX = 'memory-ar-game-';
+
+let mode = null;      // 'solo' | 'host' | 'guest'
+let me = 0;           // رقم اللاعب: 0 صاحب الغرفة، 1 الضيف
+let state = null;     // الحالة الكاملة (عند صاحب الغرفة أو اللعب الفردي)
+let view = null;      // ما يظهر على الشاشة
+let peer = null, conn = null;
+let timers = [];
+let lastSeen = 0, retries = 0, roomCode = '';
+
+// معرّف ثابت للجهاز حتى يعود الضيف إلى لعبته إذا انقطع الاتصال
+const token = (() => {
+  const fresh = Math.random().toString(36).slice(2);
+  try {
+    const saved = sessionStorage.getItem('mem-token') || fresh;
+    sessionStorage.setItem('mem-token', saved);
+    return saved;
+  } catch { return fresh; }
+})();
+
+const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
+const myName = fallback => $('name').value.trim() || fallback;
+
+function show(screen){
+  ['home','lobby','game'].forEach(s => $(s).classList.toggle('hidden', s !== screen));
+  if (screen !== 'game') $('over').classList.add('hidden');
+}
+
+/* ===== منطق اللعبة (يعمل عند صاحب الغرفة فقط) ===== */
+
+function newState(){
+  return { phase:'lobby', players:[{name:'', on:true}], cards:[], turn:0, starter:0,
+           found:[0,0], wins:[0,0], moves:0, start:0, time:0, busy:false,
+           settings:{pairs:8, reveal:false, secs:5, extra:false} };
+}
+
+function shuffle(a){
+  for (let i = a.length - 1; i > 0; i--){
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function readSettings(){
+  state.settings = { pairs:+$('pairs').value, reveal:$('reveal').checked,
+                     secs:+$('secs').value, extra:$('extra').checked };
+}
+
+function startGame(){
+  if (mode === 'guest') return;
+  if (mode === 'host' && !state.players[1]?.on) return;
+  clearTimers();
+  const nums = [];
+  for (let n = 1; n <= state.settings.pairs; n++) nums.push(n, n);
+  state.cards = shuffle(nums).map(v => ({v, s:'down', by:null}));
+  Object.assign(state, {found:[0,0], moves:0, time:0, start:0, busy:false});
+  state.turn = mode === 'host' ? state.starter : 0;
+
+  if (state.settings.reveal){
+    state.phase = 'preview';
+    later(beginPlay, state.settings.secs * 1000);
+  } else {
+    beginPlay();
+    return;
+  }
+  update();
+}
+
+function beginPlay(){
+  state.phase = 'play';
+  state.start = Date.now();
+  update();
+}
+
+function flip(i, who){
+  if (!state || state.phase !== 'play' || state.busy) return;
+  if (mode === 'host' && (who !== state.turn || !state.players[1]?.on)) return;
+  const card = state.cards[i];
+  if (!card || card.s !== 'down') return;
+  card.s = 'up';
+
+  const open = state.cards.filter(c => c.s === 'up');
+  if (open.length < 2) return update();
+
+  state.busy = true;
+  state.moves++;
+  const match = open[0].v === open[1].v;
+  update();
+
+  later(() => {
+    open.forEach(c => { c.s = match ? 'done' : 'down'; if (match) c.by = state.turn; });
+    if (match) state.found[state.turn]++;
+    if (mode === 'host' && !(match && state.settings.extra)) state.turn = 1 - state.turn;
+    state.busy = false;
+    if (state.cards.every(c => c.s === 'done')) finish();
+    update();
+  }, match ? 600 : 1100);
+}
+
+function finish(){
+  state.phase = 'over';
+  state.time = Math.round((Date.now() - state.start) / 1000);
+  if (mode === 'host'){
+    const [a, b] = state.found;
+    if (a !== b) state.wins[a > b ? 0 : 1]++;
+    state.starter = 1 - state.starter;   // يتبادل اللاعبان من يبدأ
+  }
+}
+
+// نسخة من الحالة بدون أرقام البطاقات المقلوبة (منعاً للغش)
+function publicView(){
+  return { ...state, cards: state.cards.map(c => ({
+    s:c.s, by:c.by, v:(c.s !== 'down' || state.phase === 'preview') ? c.v : null })) };
+}
+
+function update(){
+  view = publicView();
+  if (mode === 'host') send({type:'state', view});
+  render();
+}
+
+/* ===== العرض ===== */
+
+function render(){
+  if (!view) return;
+  if (view.phase === 'lobby') return renderLobby();
+  show('game');
+  const solo = mode === 'solo';
+
+  const scores = $('scores');
+  scores.replaceChildren(...view.players.map((p, i) => {
+    const box = document.createElement('div');
+    box.className = 'score s' + i + (!solo && view.turn === i && view.phase === 'play' ? ' turn' : '');
+    const name = document.createElement('b');
+    name.textContent = p.name + (!solo && i === me ? ' (أنت)' : '');
+    const info = document.createElement('small');
+    info.textContent = solo
+      ? `الأزواج: ${view.found[0]} | المحاولات: ${view.moves}`
+      : `الأزواج: ${view.found[i]} | النقاط: ${view.wins[i]}`;
+    box.append(name, info);
+    return box;
+  }));
+
+  let status = '';
+  if (view.phase === 'preview') status = '👀 احفظ أماكن البطاقات...';
+  else if (view.phase === 'play'){
+    if (solo) status = 'اختر بطاقتين متشابهتين';
+    else if (!view.players[1]?.on) status = '⏳ انقطع اتصال اللاعب الثاني، بانتظار عودته...';
+    else status = view.turn === me ? '🎯 دورك الآن' : `دور ${view.players[view.turn].name}`;
+  }
+  $('status').textContent = status;
+
+  const board = $('board');
+  if (board.children.length !== view.cards.length){
+    board.replaceChildren(...view.cards.map((_, i) => {
+      const b = document.createElement('button');
+      b.innerHTML = '<span class="inner"><span class="face back">؟</span><span class="face front"></span></span>';
+      b.onclick = () => mode === 'guest' ? send({type:'flip', i}) : flip(i, 0);
+      return b;
+    }));
+  }
+  view.cards.forEach((c, i) => {
+    const b = board.children[i];
+    const open = c.s !== 'down' || view.phase === 'preview';
+    b.className = 'card' + (open ? ' up' : '') + (c.s === 'done' ? ' done' + (solo ? '' : ' by' + c.by) : '');
+    if (c.v !== null) b.querySelector('.front').textContent = c.v;
+    b.setAttribute('aria-label', open ? 'بطاقة ' + c.v : 'بطاقة مقلوبة ' + (i + 1));
+  });
+  $('restartBtn').classList.toggle('hidden', mode === 'guest');
+  fit();
+  renderOver();
+}
+
+function renderOver(){
+  const over = view.phase === 'over';
+  $('over').classList.toggle('hidden', !over);
+  if (!over) return;
+  const [a, b] = view.found;
+  if (mode === 'solo'){
+    $('winner').textContent = `🎉 أحسنت يا ${view.players[0].name}!`;
+    $('details').textContent = `أنهيت اللعبة في ${view.moves} محاولة و${view.time} ثانية`;
+  } else {
+    const w = a > b ? 0 : 1;
+    $('winner').textContent = a === b ? '🤝 تعادل!' : `🏆 الفائز: ${view.players[w].name}`;
+    const lines = view.players.map((p, i) => {
+      const d = document.createElement('div');
+      const point = a === b ? 0 : (i === w ? 1 : 0);
+      d.textContent = `${p.name}: النتيجة ${point} (${view.found[i]} أزواج) — مجموع النقاط ${view.wins[i]}`;
+      return d;
+    });
+    $('details').replaceChildren(...lines);
+  }
+  $('againBtn').classList.toggle('hidden', mode === 'guest');
+  $('menuBtn').classList.toggle('hidden', mode === 'guest');
+}
+
+// حساب أكبر حجم للبطاقات يناسب الشاشة
+function fit(){
+  const board = $('board'), n = board.children.length;
+  if (!n || $('game').classList.contains('hidden')) return;
+  const gap = innerWidth < 500 ? 6 : 8;
+  const width = $('game').clientWidth;
+  const height = Math.max(240, innerHeight - board.getBoundingClientRect().top - scrollY - $('gameButtons').offsetHeight - 24);
+  let best = 0, cols = 4;
+  for (let c = 2; c <= n; c++){
+    const rows = Math.ceil(n / c);
+    if (n % c) continue;
+    const size = Math.min((width - gap * (c - 1)) / c, (height - gap * (rows - 1)) / rows / 1.25);
+    if (size > best){ best = size; cols = c; }
+  }
+  const w = Math.floor(Math.min(best, 130));
+  board.style.gap = gap + 'px';
+  board.style.gridTemplateColumns = `repeat(${cols}, ${w}px)`;
+  board.style.gridAutoRows = Math.floor(w * 1.25) + 'px';
+  board.style.fontSize = Math.floor(w * .45) + 'px';
+}
+addEventListener('resize', fit);
+
+function renderLobby(){
+  show('lobby');
+  const guest = mode === 'guest', solo = mode === 'solo';
+  $('invite').classList.toggle('hidden', solo);
+  $('options').classList.toggle('hidden', guest);
+  $('extraRow').classList.toggle('hidden', solo);
+  $('startBtn').classList.toggle('hidden', guest);
+  $('code').textContent = roomCode;
+
+  $('players').replaceChildren(...(solo ? [] : [0, 1]).map(i => {
+    const row = document.createElement('div');
+    row.className = 'player';
+    const p = view.players[i];
+    const name = document.createElement('span');
+    name.textContent = p ? p.name : 'بانتظار اللاعب الثاني...';
+    const role = document.createElement('small');
+    role.textContent = i === 0 ? 'اللاعب الرئيسي' : (p ? 'متصل ✅' : '⏳');
+    row.append(name, role);
+    return row;
+  }));
+
+  $('startBtn').disabled = !solo && !view.players[1]?.on;
+  $('lobbyNote').textContent = guest ? 'بانتظار اللاعب الرئيسي ليضغط «ابدأ»' : '';
+}
+
+/* ===== الاتصال بين الجهازين ===== */
+
+function send(msg){ if (conn && conn.open) conn.send(msg); }
+
+function leave(message = ''){
+  clearTimers();
+  mode = null; state = view = null; roomCode = '';
+  const old = peer;
+  peer = conn = null;
+  if (old) old.destroy();
+  $('board').replaceChildren();
+  $('homeMsg').textContent = message;
+  $('hostBtn').disabled = $('joinBtn').disabled = false;
+  show('home');
+}
+
+function hostRoom(){
+  if (!window.Peer) return $('homeMsg').textContent = 'تعذر تحميل مكتبة الاتصال، تأكد من الإنترنت ثم حدّث الصفحة';
+  $('homeMsg').textContent = 'جارٍ إنشاء الغرفة...';
+  $('hostBtn').disabled = $('joinBtn').disabled = true;
+  const code = String(Math.floor(10000 + Math.random() * 90000));
+  const p = peer = new Peer(PREFIX + code);
+
+  p.on('open', () => {
+    if (p !== peer || mode) return;
+    mode = 'host'; me = 0; roomCode = code;
+    state = newState();
+    state.players[0].name = myName('اللاعب 1');
+    readSettings();
+    update();
+  });
+
+  p.on('connection', c => {
+    c.on('data', msg => {
+      if (p !== peer) return;
+      if (msg.type === 'join') return acceptGuest(c, msg);
+      if (c !== conn) return;
+      lastSeen = Date.now();
+      if (msg.type === 'flip') flip(msg.i, 1);
+      if (msg.type === 'bye') dropGuest();
+    });
+    c.on('close', () => { if (c === conn) dropGuest(); });
+  });
+
+  p.on('disconnected', () => { if (p === peer && !p.destroyed) p.reconnect(); });
+  p.on('error', e => {
+    if (p !== peer) return;
+    if (e.type === 'unavailable-id'){ p.destroy(); return hostRoom(); }
+    if (!mode) leave('تعذر إنشاء الغرفة، حاول مرة أخرى');
+  });
+}
+
+function acceptGuest(c, msg){
+  const old = state.players[1];
+  const same = old && old.token === msg.token;
+  if (old && old.on && !same){
+    c.send({type:'full'});
+    return;
+  }
+  conn = c;
+  lastSeen = Date.now();
+  let name = String(msg.name || '').slice(0, 15) || 'اللاعب 2';
+  if (name === state.players[0].name) name += ' (2)';
+  state.players[1] = {name, token:msg.token, on:true};
+  // لاعب جديد: نبدأ من غرفة الانتظار. نفس اللاعب: تستمر لعبته
+  if (!same){
+    clearTimers();
+    Object.assign(state, {phase:'lobby', wins:[0,0], starter:0, busy:false});
+  }
+  update();
+}
+
+function dropGuest(){
+  conn = null;
+  if (!state.players[1]) return;
+  state.players[1].on = false;
+  if (state.phase === 'lobby') state.players.length = 1;
+  update();
+}
+
+function joinRoom(code){
+  if (!window.Peer) return $('homeMsg').textContent = 'تعذر تحميل مكتبة الاتصال، تأكد من الإنترنت ثم حدّث الصفحة';
+  if (!/^\d{5}$/.test(code)) return $('homeMsg').textContent = 'اكتب رمز الغرفة المكوّن من 5 أرقام';
+  $('homeMsg').textContent = 'جارٍ الاتصال...';
+  $('hostBtn').disabled = $('joinBtn').disabled = true;
+  mode = 'guest'; me = 1; roomCode = code; retries = 0;
+  const p = peer = new Peer();
+  p.on('open', () => { if (p === peer && !conn) connect(); });
+  p.on('disconnected', () => { if (p === peer && !p.destroyed) p.reconnect(); });
+  p.on('error', e => {
+    if (p !== peer) return;
+    if (!view) leave(e.type === 'peer-unavailable' ? 'لا توجد غرفة بهذا الرمز' : 'تعذر الاتصال، حاول مرة أخرى');
+  });
+  later(() => { if (!view) leave('تعذر الاتصال. جرّبا أن يتصل الجهازان بنفس شبكة الواي فاي'); }, 15000);
+}
+
+function connect(){
+  const c = conn = peer.connect(PREFIX + roomCode, {reliable:true});
+  c.on('open', () => { lastSeen = Date.now(); c.send({type:'join', name:myName('اللاعب 2'), token}); });
+  c.on('data', msg => {
+    if (c !== conn) return;
+    lastSeen = Date.now();
+    retries = 0;
+    if (msg.type === 'full') return leave('الغرفة ممتلئة');
+    if (msg.type === 'closed') return leave('أغلق اللاعب الرئيسي الغرفة');
+    if (msg.type === 'state'){ view = msg.view; render(); }
+  });
+  c.on('close', () => { if (c === conn) reconnect(); });
+}
+
+function reconnect(){
+  if (mode !== 'guest') return;
+  const old = conn;
+  conn = null;
+  if (old) old.close();
+  if (++retries > 5) return leave('انقطع الاتصال باللاعب الرئيسي');
+  $('status').textContent = $('lobbyNote').textContent = '⏳ انقطع الاتصال، جارٍ إعادة المحاولة...';
+  later(() => { if (mode === 'guest' && !conn) connect(); }, 3000);
+}
+
+// نبضة للتأكد من أن الطرف الآخر ما زال متصلاً
+setInterval(() => {
+  if (!conn || !conn.open) return;
+  send({type:'ping'});
+  if (Date.now() - lastSeen > 15000){
+    if (mode === 'host'){ conn.close(); dropGuest(); }
+    else reconnect();
+  }
+}, 3000);
+// صاحب الغرفة والضيف يتبادلان النبضات
+function quit(){
+  if (mode === 'host') send({type:'closed'});
+  if (mode === 'guest') send({type:'bye'});
+  const old = peer;
+  peer = null;                         // نتجاهل أي أحداث لاحقة
+  setTimeout(() => old && old.destroy(), 300);  // مهلة لإرسال رسالة الخروج
+  leave();
+}
+
+/* ===== الأزرار ===== */
+
+$('soloBtn').onclick = () => {
+  mode = 'solo'; me = 0;
+  state = newState();
+  state.players[0].name = myName('لاعب');
+  update();
+};
+$('hostBtn').onclick = hostRoom;
+$('joinBtn').onclick = () => joinRoom($('joinCode').value.trim());
+$('startBtn').onclick = () => { readSettings(); startGame(); };
+$('restartBtn').onclick = startGame;
+$('againBtn').onclick = startGame;
+$('menuBtn').onclick = () => { clearTimers(); state.phase = 'lobby'; state.players = state.players.filter(p => p.on); update(); };
+$('leaveBtn').onclick = $('quitBtn').onclick = $('exitBtn').onclick = quit;
+
+$('copyBtn').onclick = async () => {
+  const link = location.href.split(/[?#]/)[0] + '?room=' + roomCode;
+  try {
+    if (navigator.share) await navigator.share({title:'العب معي', url:link});
+    else { await navigator.clipboard.writeText(link); $('copyBtn').textContent = '✅ تم النسخ'; }
+  } catch (e) {
+    if (e.name !== 'AbortError') prompt('انسخ الرابط:', link);
+  }
+};
+
+// فتح رابط الدعوة يملأ رمز الغرفة تلقائياً
+const invited = new URLSearchParams(location.search).get('room');
+if (invited){
+  $('joinCode').value = invited;
+  $('joinBtn').className = '';
+  $('homeMsg').textContent = 'اكتب اسمك ثم اضغط «انضمام»';
+}
+</script>
+</body>
+</html>
